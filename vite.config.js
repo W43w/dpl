@@ -3,7 +3,7 @@ import vue from '@vitejs/plugin-vue'
 import { resolve } from 'path'
 
 export default defineConfig({
-  base: '/dpl/',
+  base: '/lanuch/',
   plugins: [vue()],
   server: {
     host: '0.0.0.0',
@@ -17,7 +17,7 @@ export default defineConfig({
     }
   },
   build: {
-    outDir: 'dma',
+    outDir: 'lanuch',
     minify: 'terser',
     terserOptions: {
       compress: {
