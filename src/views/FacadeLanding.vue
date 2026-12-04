@@ -55,6 +55,16 @@
       </div>
 
       <p class="footer-note">© 2026 数字脉动内容服务平台 · 专注优质数字阅读体验</p>
+      <p class="icp-note">
+        <a
+          class="icp-link"
+          href="https://beian.miit.gov.cn/"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          琼ICP备2026010731号-1
+        </a>
+      </p>
     </div>
   </div>
 </template>
@@ -440,5 +450,20 @@ onUnmounted(() => {
   margin-top: 18px;
   font-size: 11px;
   color: var(--text-muted);
+}
+
+.icp-note {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.icp-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.icp-link:hover {
+  text-decoration: underline;
 }
 </style>
