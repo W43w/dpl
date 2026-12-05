@@ -3,43 +3,21 @@
     <div class="bg-glow glow-1"></div>
     <div class="bg-glow glow-2"></div>
 
-    <div class="content-container">
-      <div class="header-group">
+    <main class="content-container">
+      <header class="header-group">
         <h1 class="main-title gradient-title">数字脉动</h1>
         <p class="sub-title">让数字 · 产生更大价值</p>
-      </div>
+      </header>
 
-      <!-- 品牌卡片 -->
-      <div class="app-card">
+      <section class="app-card" aria-label="服务信息">
         <div class="app-icon-wrapper">
           <img class="app-logo" :src="logoUrl" alt="数字脉动" />
         </div>
         <h2 class="app-name">数字脉动 · 内容服务平台</h2>
-        <p class="app-desc">汇聚优质专栏与数字内容服务，正在为您加载主页…</p>
-      </div>
+        <p class="app-desc">汇聚优质专栏与数字内容服务。本页面为服务入口，完整内容将在下方标注的站点展示。</p>
+      </section>
 
-      <!-- 环形倒计时 -->
-      <div class="countdown-section">
-        <div class="progress-ring-container">
-          <svg class="progress-ring" viewBox="0 0 100 100">
-            <circle class="progress-ring-bg" cx="50" cy="50" r="40"></circle>
-            <circle class="progress-ring-circle" cx="50" cy="50" r="40" :style="{ strokeDashoffset: strokeDashoffset }">
-            </circle>
-          </svg>
-          <span class="countdown-number">{{ countdown >= 0 ? countdown : 0 }}</span>
-        </div>
-        <p class="countdown-tip">
-          {{ (isRedirecting || shouldRedirect) ? '正在打开服务页面...' : `${countdown >= 0 ? countdown : 0}秒后自动进入` }}
-        </p>
-      </div>
-
-      <!-- 立即进入按钮 -->
-      <button class="skip-btn" @click="handleSkip" :disabled="isRedirecting || shouldRedirect">
-        {{ (isRedirecting || shouldRedirect) ? '进入中...' : '立即进入' }}
-      </button>
-
-      <!-- 平台服务说明卡片（充实入口内容，避免空白壳页特征） -->
-      <div class="service-intro-card">
+      <section class="service-intro-card" aria-label="服务内容">
         <div class="intro-item">
           <span class="intro-dot"></span>
           <span class="intro-text">原创作者专栏 · 深度行业观察与复盘笔记</span>
@@ -52,9 +30,34 @@
           <span class="intro-dot"></span>
           <span class="intro-text">合规数字内容 · 专注优质信息整理与交流</span>
         </div>
-      </div>
+      </section>
 
-      <p class="footer-note">© 2026 数字脉动内容服务平台 · 专注优质数字阅读体验</p>
+      <section class="access-card" aria-label="进入服务">
+        <p v-if="isLoadingConfig" class="status-text">正在获取服务地址…</p>
+
+        <template v-else-if="loadError">
+          <p class="status-text error-text">服务地址暂时无法获取，请稍后重试。</p>
+          <button class="retry-btn" type="button" @click="retryFetch">重新获取</button>
+        </template>
+
+        <template v-else>
+          <a
+            class="enter-link"
+            :href="resolvedTargetUrl"
+            rel="noopener noreferrer"
+            @click="handleEnter"
+          >
+            前往数字脉动服务页面
+          </a>
+          <p class="link-note">点击后将离开当前页面，访问 {{ targetHost }}。内容与服务由该站点提供。</p>
+        </template>
+      </section>
+
+      <p class="privacy-note">
+        我们仅保存链接中携带的推广来源参数用于归属统计，不获取微信账号、头像、昵称或好友关系等信息。
+      </p>
+
+      <footer class="footer-note">© 2026 数字脉动内容服务平台 · 专注优质数字阅读体验</footer>
       <p class="icp-note">
         <a
           class="icp-link"
@@ -65,33 +68,29 @@
           琼ICP备2026010731号-1
         </a>
       </p>
-    </div>
+    </main>
   </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { useRouter } from 'vue-router'
-import { isRiskEnvironment } from '../utils/env'
 import { saveAffiliateRelation, getAffiliateRelation } from '../utils/storage'
 import { generateRandomToken, buildQueryString, isIgnoredParam } from '../utils/crypto'
 
-const router = useRouter()
 const logoUrl = `${import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`}logo.png`
 
-const countdown = ref(10)
-const totalTime = ref(10)
-const isRedirecting = ref(false)
-const shouldRedirect = ref(false)
-const resolvedTargetUrl = ref(null)
+const resolvedTargetUrl = ref('')
 const isLoadingConfig = ref(true)
-let timer = null
+const loadError = ref(false)
 let retryTimer = null
 let retryCount = 0
 
-const circumference = 2 * Math.PI * 40
-const strokeDashoffset = computed(() => {
-  return circumference * (1 - countdown.value / totalTime.value)
+const targetHost = computed(() => {
+  try {
+    return new URL(resolvedTargetUrl.value).hostname
+  } catch {
+    return ''
+  }
 })
 
 function getResolvedScanInfo() {
@@ -109,7 +108,7 @@ function getResolvedScanInfo() {
 }
 
 /**
- * 根据获取到的 active_landing 动态组装完整落地 URL（完整保留所有传入参数与 t/token）
+ * 根据业务域名配置组装完整的落地页地址（保留链接传入的参数）
  */
 function buildTargetLandingUrl(host) {
   let cleanHost = String(host || window.location.origin).replace(/\/+$/, '')
@@ -147,102 +146,73 @@ function buildTargetLandingUrl(host) {
 }
 
 /**
- * 动态读取业务域名配置：先尝试当前域同源 /app-api，再兜底请求后端 API 获取 active_landing 并跳转
+ * 获取业务域名配置。仅用于展示可访问的服务地址，不做自动跳转。
  */
 async function fetchDomainConfig() {
-  if (resolvedTargetUrl.value) return
+  const apiUrls = ['https://api.fcylai.com/app-api/system/business-domain/get-active']
 
-  isLoadingConfig.value = true
-
-  try {
-    const apiUrls = [
-      'https://api.fcylai.com/app-api/system/business-domain/get-active'
-    ]
-    for (const url of apiUrls) {
-      try {
-        const res = await fetch(`${url}?t=${Date.now()}`)
-        if (res.ok) {
-          const json = await res.json()
-          const config = json && (json.data || json)
-          if (config && (config.active_landing || config.activeLanding)) {
-            const landing = (config.active_landing || config.activeLanding).replace(/\/$/, '')
-            resolvedTargetUrl.value = buildTargetLandingUrl(landing)
-            isLoadingConfig.value = false
-            if (config.countdown_seconds !== undefined && config.countdown_seconds !== null) {
-              const targetSeconds = Math.max(10, Number(config.countdown_seconds) || 10)
-              totalTime.value = targetSeconds
-              countdown.value = targetSeconds
-            }
-            if (shouldRedirect.value || countdown.value <= 0) {
-              executeTargetRedirect()
-            }
-            return
-          }
+  for (const url of apiUrls) {
+    try {
+      const res = await fetch(`${url}?t=${Date.now()}`)
+      if (res.ok) {
+        const json = await res.json()
+        const config = json && (json.data || json)
+        if (config && (config.active_landing || config.activeLanding)) {
+          const landing = (config.active_landing || config.activeLanding).replace(/\/$/, '')
+          resolvedTargetUrl.value = buildTargetLandingUrl(landing)
+          return true
         }
-      } catch (innerErr) {
-        // 继续尝试下一个接口
       }
+    } catch (innerErr) {
+      // 继续尝试下一个接口
     }
-  } catch (err) {
-    console.warn('[业务域名配置请求异常]', err.message)
   }
 
-  const delayMs = Math.min(5000, 1000 * Math.pow(2, retryCount))
-  retryCount++
-  retryTimer = setTimeout(() => {
-    fetchDomainConfig()
-  }, delayMs)
+  return false
 }
 
-function executeTargetRedirect() {
-  if (isRedirecting.value) return
+async function loadConfig() {
+  isLoadingConfig.value = true
+  loadError.value = false
 
+  const ok = await fetchDomainConfig()
+  if (ok) {
+    isLoadingConfig.value = false
+    return
+  }
+
+  if (retryCount < 2) {
+    retryCount++
+    retryTimer = setTimeout(loadConfig, 1000 * retryCount)
+    return
+  }
+
+  isLoadingConfig.value = false
+  loadError.value = true
+}
+
+function retryFetch() {
+  if (retryTimer) clearTimeout(retryTimer)
+  retryCount = 0
+  loadConfig()
+}
+
+function handleEnter() {
   const info = getResolvedScanInfo()
   if (info.brokerageUserId) {
     saveAffiliateRelation(info.brokerageUserId, info.deptId, info.scan)
   }
-
-  if (resolvedTargetUrl.value) {
-    isRedirecting.value = true
-    window.location.replace(resolvedTargetUrl.value)
-    return
-  }
-
-  shouldRedirect.value = true
-}
-
-function handleSkip() {
-  executeTargetRedirect()
 }
 
 onMounted(() => {
-  // 1. 风险环境检测
-  if (isRiskEnvironment()) {
-    router.replace('/guide')
-    return
-  }
-
-  // 2. 持久化分销关系
   const info = getResolvedScanInfo()
   if (info.brokerageUserId) {
     saveAffiliateRelation(info.brokerageUserId, info.deptId, info.scan)
   }
-
-  // 3. 同源获取业务域名配置
-  fetchDomainConfig()
-
-  // 4. 启动倒计时跳转
-  timer = setInterval(() => {
-    countdown.value--
-    if (countdown.value <= 0) {
-      clearInterval(timer)
-      executeTargetRedirect()
-    }
-  }, 1000)
+  loadConfig()
 })
 
 onUnmounted(() => {
-  if (timer) clearInterval(timer)
   if (retryTimer) clearTimeout(retryTimer)
 })
 </script>
@@ -301,7 +271,7 @@ onUnmounted(() => {
   flex-direction: column;
   align-items: center;
   box-shadow: var(--card-shadow);
-  margin-bottom: 36px;
+  margin-bottom: 20px;
 }
 
 .app-icon-wrapper {
@@ -333,89 +303,12 @@ onUnmounted(() => {
 
 .app-desc {
   font-size: 13px;
+  line-height: 1.6;
   color: var(--text-muted);
-}
-
-.countdown-section {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  margin-bottom: 28px;
-}
-
-.progress-ring-container {
-  position: relative;
-  width: 90px;
-  height: 90px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 12px;
-}
-
-.progress-ring {
-  transform: rotate(-90deg);
-  width: 90px;
-  height: 90px;
-  overflow: visible;
-}
-
-.progress-ring-bg {
-  stroke: rgba(230, 0, 18, 0.1);
-  stroke-width: 5;
-  fill: transparent;
-}
-
-.progress-ring-circle {
-  stroke: var(--primary-color);
-  stroke-width: 5;
-  stroke-linecap: round;
-  fill: transparent;
-  stroke-dasharray: 251.32;
-  transition: stroke-dashoffset 1s linear;
-}
-
-.countdown-number {
-  position: absolute;
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--primary-color);
-  line-height: 1;
-}
-
-.countdown-tip {
-  font-size: 13px;
-  color: var(--text-regular);
-}
-
-.skip-btn {
-  background: var(--btn-gradient);
-  border: none;
-  border-radius: 24px;
-  padding: 11px 44px;
-  color: var(--text-light);
-  font-size: 15px;
-  font-weight: 600;
-  cursor: pointer;
-  outline: none;
-  transition: all 0.2s ease;
-  box-shadow: var(--btn-shadow);
-  letter-spacing: 0.5px;
-}
-
-.skip-btn:active {
-  transform: scale(0.96);
-  opacity: 0.92;
-}
-
-.skip-btn:disabled {
-  opacity: 0.7;
-  cursor: not-allowed;
 }
 
 .service-intro-card {
   width: 100%;
-  margin-top: 24px;
   background: rgba(255, 255, 255, 0.85);
   border: 1px solid rgba(0, 0, 0, 0.05);
   border-radius: 14px;
@@ -444,6 +337,67 @@ onUnmounted(() => {
   font-size: 12px;
   color: var(--text-regular);
   line-height: 1.5;
+}
+
+.access-card {
+  width: 100%;
+  margin-top: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.status-text {
+  font-size: 13px;
+  color: var(--text-regular);
+  line-height: 1.6;
+}
+
+.error-text {
+  color: var(--primary-color);
+}
+
+.retry-btn {
+  margin-top: 12px;
+  background: transparent;
+  border: 1px solid var(--primary-color);
+  border-radius: 20px;
+  padding: 8px 24px;
+  color: var(--primary-color);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.enter-link {
+  display: inline-block;
+  background: var(--btn-gradient);
+  border-radius: 24px;
+  padding: 12px 36px;
+  color: var(--text-light);
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: var(--btn-shadow);
+  letter-spacing: 0.5px;
+  transition: opacity 0.2s ease;
+}
+
+.enter-link:active {
+  opacity: 0.9;
+}
+
+.link-note {
+  margin-top: 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.privacy-note {
+  margin-top: 20px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--text-muted);
 }
 
 .footer-note {
