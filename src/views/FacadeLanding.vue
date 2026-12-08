@@ -14,7 +14,41 @@
           <img class="app-logo" :src="logoUrl" alt="数字脉动" />
         </div>
         <h2 class="app-name">数字脉动 · 内容服务平台</h2>
-        <p class="app-desc">汇聚优质专栏与数字内容服务。本页面为服务入口，完整内容将在下方标注的站点展示。</p>
+        <p class="app-desc">汇聚优质专栏与数字内容服务，正在为您加载主页…</p>
+      </section>
+
+      <section class="countdown-section" aria-label="进入服务">
+        <template v-if="loadError">
+          <p class="status-text error-text">服务地址暂时无法获取，请稍后重试。</p>
+          <button class="retry-btn" type="button" @click="retryFetch">重新获取</button>
+        </template>
+
+        <template v-else>
+          <div class="progress-ring-container">
+            <svg class="progress-ring" viewBox="0 0 100 100">
+              <circle class="progress-ring-bg" cx="50" cy="50" r="40"></circle>
+              <circle
+                class="progress-ring-circle"
+                cx="50"
+                cy="50"
+                r="40"
+                :style="{ strokeDashoffset: strokeDashoffset }"
+              ></circle>
+            </svg>
+            <span class="countdown-number">{{ countdown >= 0 ? countdown : 0 }}</span>
+          </div>
+          <p class="countdown-tip">
+            {{ isRedirecting || shouldRedirect ? '正在打开服务页面...' : `${countdown >= 0 ? countdown : 0}秒后自动进入` }}
+          </p>
+          <button
+            class="skip-btn"
+            type="button"
+            :disabled="isRedirecting || shouldRedirect"
+            @click="handleEnter"
+          >
+            {{ isRedirecting || shouldRedirect ? '进入中...' : '立即进入' }}
+          </button>
+        </template>
       </section>
 
       <section class="service-intro-card" aria-label="服务内容">
@@ -32,31 +66,6 @@
         </div>
       </section>
 
-      <section class="access-card" aria-label="进入服务">
-        <p v-if="isLoadingConfig" class="status-text">正在获取服务地址…</p>
-
-        <template v-else-if="loadError">
-          <p class="status-text error-text">服务地址暂时无法获取，请稍后重试。</p>
-          <button class="retry-btn" type="button" @click="retryFetch">重新获取</button>
-        </template>
-
-        <template v-else>
-          <a
-            class="enter-link"
-            :href="resolvedTargetUrl"
-            rel="noopener noreferrer"
-            @click="handleEnter"
-          >
-            前往数字脉动服务页面
-          </a>
-          <p class="link-note">点击后将离开当前页面，访问 {{ targetHost }}。内容与服务由该站点提供。</p>
-        </template>
-      </section>
-
-      <p class="privacy-note">
-        我们仅保存链接中携带的推广来源参数用于归属统计，不获取微信账号、头像、昵称或好友关系等信息。
-      </p>
-
       <footer class="footer-note">© 2026 数字脉动内容服务平台 · 专注优质数字阅读体验</footer>
       <p class="icp-note">
         <a
@@ -65,7 +74,7 @@
           target="_blank"
           rel="noopener noreferrer"
         >
-          琼ICP备2026010731号-1
+          琼ICP备2026007220号
         </a>
       </p>
     </main>
@@ -75,31 +84,43 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { saveAffiliateRelation, getAffiliateRelation } from '../utils/storage'
-import { generateRandomToken, buildQueryString, isIgnoredParam } from '../utils/crypto'
+import {
+  generateRandomToken,
+  buildQueryString,
+  isIgnoredParam,
+  decryptScanParams,
+  encryptScanParams
+} from '../utils/crypto'
 
 const logoUrl = `${import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`}logo.png`
 
+const totalTime = 5
+const countdown = ref(totalTime)
+const isRedirecting = ref(false)
+const shouldRedirect = ref(false)
 const resolvedTargetUrl = ref('')
 const isLoadingConfig = ref(true)
 const loadError = ref(false)
+let countdownTimer = null
 let retryTimer = null
 let retryCount = 0
 
-const targetHost = computed(() => {
-  try {
-    return new URL(resolvedTargetUrl.value).hostname
-  } catch {
-    return ''
-  }
+const circumference = 2 * Math.PI * 40
+const strokeDashoffset = computed(() => {
+  const remaining = Math.max(0, countdown.value)
+  return circumference * (1 - remaining / totalTime)
 })
 
 function getResolvedScanInfo() {
   const searchParams = new URLSearchParams(window.location.search)
   const savedRelation = getAffiliateRelation()
+  const decoded = decryptScanParams(searchParams.get('p'))
   return {
-    deptId: searchParams.get('deptId') || searchParams.get('d') || savedRelation.deptId || '',
-    scan: searchParams.get('scan') || searchParams.get('s') || savedRelation.scan || '',
+    deptId: decoded?.deptId || searchParams.get('deptId') || searchParams.get('d') || savedRelation.deptId || '',
+    scan: decoded?.scan || searchParams.get('scan') || searchParams.get('s') || savedRelation.scan || '',
+    id: decoded?.id || searchParams.get('id') || searchParams.get('materialId') || '',
     brokerageUserId:
+      decoded?.brokerageUserId ||
       searchParams.get('brokerageUserId') ||
       searchParams.get('b') ||
       savedRelation.brokerageUserId ||
@@ -108,7 +129,7 @@ function getResolvedScanInfo() {
 }
 
 /**
- * 根据业务域名配置组装完整的落地页地址（保留链接传入的参数）
+ * 根据业务域名配置组装完整的落地页地址（将核心扫码参数加密为 ?p=...，并兼容旧明文参数）
  */
 function buildTargetLandingUrl(host) {
   let cleanHost = String(host || window.location.origin).replace(/\/+$/, '')
@@ -121,7 +142,7 @@ function buildTargetLandingUrl(host) {
 
   const searchParams = new URLSearchParams(window.location.search)
   const info = getResolvedScanInfo()
-  const scanVal = searchParams.get('scan') || searchParams.get('s')
+  const scanVal = info.scan
 
   let routePath = `${basePrefix}/pages/home/index`
   if (scanVal == '2') {
@@ -129,15 +150,22 @@ function buildTargetLandingUrl(host) {
   }
 
   const passParams = {
-    brokerageUserId: info.brokerageUserId,
-    deptId: info.deptId,
-    scan: info.scan,
     t: Date.now(),
     token: generateRandomToken()
   }
 
+  if (info.deptId || info.scan || info.id || info.brokerageUserId) {
+    passParams.p = encryptScanParams({
+      deptId: info.deptId,
+      scan: info.scan,
+      id: info.id,
+      brokerageUserId: info.brokerageUserId
+    })
+  }
+
+  const coreKeys = new Set(['p', 'deptId', 'd', 'scan', 's', 'id', 'materialId', 'brokerageUserId', 'b'])
   searchParams.forEach((val, key) => {
-    if (!isIgnoredParam(key) && !passParams[key]) {
+    if (!isIgnoredParam(key) && !coreKeys.has(key) && !passParams[key]) {
       passParams[key] = val
     }
   })
@@ -146,7 +174,7 @@ function buildTargetLandingUrl(host) {
 }
 
 /**
- * 获取业务域名配置。仅用于展示可访问的服务地址，不做自动跳转。
+ * 获取业务域名配置并在倒计时结束或用户点击时执行跳转
  */
 async function fetchDomainConfig() {
   const apiUrls = ['https://api.fcylai.com/app-api/system/business-domain/get-active']
@@ -171,6 +199,36 @@ async function fetchDomainConfig() {
   return false
 }
 
+function executeTargetRedirect() {
+  if (isRedirecting.value) return
+
+  const info = getResolvedScanInfo()
+  if (info.brokerageUserId) {
+    saveAffiliateRelation(info.brokerageUserId, info.deptId, info.scan)
+  }
+
+  if (resolvedTargetUrl.value) {
+    isRedirecting.value = true
+    window.location.replace(resolvedTargetUrl.value)
+    return
+  }
+
+  shouldRedirect.value = true
+}
+
+function startCountdown() {
+  if (countdownTimer) clearInterval(countdownTimer)
+  countdown.value = totalTime
+  countdownTimer = setInterval(() => {
+    countdown.value--
+    if (countdown.value <= 0) {
+      clearInterval(countdownTimer)
+      countdownTimer = null
+      executeTargetRedirect()
+    }
+  }, 1000)
+}
+
 async function loadConfig() {
   isLoadingConfig.value = true
   loadError.value = false
@@ -178,6 +236,9 @@ async function loadConfig() {
   const ok = await fetchDomainConfig()
   if (ok) {
     isLoadingConfig.value = false
+    if (shouldRedirect.value || countdown.value <= 0) {
+      executeTargetRedirect()
+    }
     return
   }
 
@@ -189,19 +250,23 @@ async function loadConfig() {
 
   isLoadingConfig.value = false
   loadError.value = true
+  shouldRedirect.value = false
+  if (countdownTimer) {
+    clearInterval(countdownTimer)
+    countdownTimer = null
+  }
 }
 
 function retryFetch() {
   if (retryTimer) clearTimeout(retryTimer)
   retryCount = 0
+  shouldRedirect.value = false
   loadConfig()
+  startCountdown()
 }
 
 function handleEnter() {
-  const info = getResolvedScanInfo()
-  if (info.brokerageUserId) {
-    saveAffiliateRelation(info.brokerageUserId, info.deptId, info.scan)
-  }
+  executeTargetRedirect()
 }
 
 onMounted(() => {
@@ -210,9 +275,11 @@ onMounted(() => {
     saveAffiliateRelation(info.brokerageUserId, info.deptId, info.scan)
   }
   loadConfig()
+  startCountdown()
 })
 
 onUnmounted(() => {
+  if (countdownTimer) clearInterval(countdownTimer)
   if (retryTimer) clearTimeout(retryTimer)
 })
 </script>
@@ -307,6 +374,85 @@ onUnmounted(() => {
   color: var(--text-muted);
 }
 
+.countdown-section {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: 24px;
+}
+
+.progress-ring-container {
+  position: relative;
+  width: 90px;
+  height: 90px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+
+.progress-ring {
+  transform: rotate(-90deg);
+  width: 90px;
+  height: 90px;
+  overflow: visible;
+}
+
+.progress-ring-bg {
+  stroke: rgba(230, 0, 18, 0.1);
+  stroke-width: 5;
+  fill: transparent;
+}
+
+.progress-ring-circle {
+  stroke: var(--primary-color);
+  stroke-width: 5;
+  stroke-linecap: round;
+  fill: transparent;
+  stroke-dasharray: 251.32;
+  transition: stroke-dashoffset 1s linear;
+}
+
+.countdown-number {
+  position: absolute;
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--primary-color);
+  line-height: 1;
+}
+
+.countdown-tip {
+  font-size: 13px;
+  color: var(--text-regular);
+  margin-bottom: 18px;
+}
+
+.skip-btn {
+  background: var(--btn-gradient);
+  border: none;
+  border-radius: 24px;
+  padding: 11px 44px;
+  color: var(--text-light);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+  transition: all 0.2s ease;
+  box-shadow: var(--btn-shadow);
+  letter-spacing: 0.5px;
+}
+
+.skip-btn:active {
+  transform: scale(0.96);
+  opacity: 0.92;
+}
+
+.skip-btn:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
 .service-intro-card {
   width: 100%;
   background: rgba(255, 255, 255, 0.85);
@@ -339,14 +485,6 @@ onUnmounted(() => {
   line-height: 1.5;
 }
 
-.access-card {
-  width: 100%;
-  margin-top: 24px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
 .status-text {
   font-size: 13px;
   color: var(--text-regular);
@@ -366,38 +504,6 @@ onUnmounted(() => {
   color: var(--primary-color);
   font-size: 14px;
   cursor: pointer;
-}
-
-.enter-link {
-  display: inline-block;
-  background: var(--btn-gradient);
-  border-radius: 24px;
-  padding: 12px 36px;
-  color: var(--text-light);
-  font-size: 15px;
-  font-weight: 600;
-  text-decoration: none;
-  box-shadow: var(--btn-shadow);
-  letter-spacing: 0.5px;
-  transition: opacity 0.2s ease;
-}
-
-.enter-link:active {
-  opacity: 0.9;
-}
-
-.link-note {
-  margin-top: 12px;
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--text-muted);
-}
-
-.privacy-note {
-  margin-top: 20px;
-  font-size: 11px;
-  line-height: 1.6;
-  color: var(--text-muted);
 }
 
 .footer-note {

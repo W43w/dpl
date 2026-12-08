@@ -36,10 +36,6 @@ const routes = [
     path: '/switch',
     name: 'SafetyInterstitial',
     component: SafetyInterstitial
-  },
-  {
-    path: '/:pathMatch(.*)*',
-    redirect: '/go'
   }
 ]
 
